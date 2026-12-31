@@ -385,6 +385,9 @@ start_auto_install() {
     rm -f /tmp/artix-installer/state.conf
     local key
     for key in "${STATE_KEYS[@]}"; do
+        case "${key}" in
+            GUM_TITLE_COLOR|GUM_ACCENT_COLOR) continue ;;
+        esac
         unset "${key}" 2>/dev/null || true
     done
     if ! tui_collect_install_config; then
