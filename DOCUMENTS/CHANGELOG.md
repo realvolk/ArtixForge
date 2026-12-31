@@ -1,5 +1,21 @@
 # Changelog
 
+## v9.5.1.3 (2027-01-01) — Artix Installer
+
+### Changed
+- **`install_mango_aur` builds only `mangowm-git`** — dropped hardcoded `wlroots0.19-hidpi-xprop` + `scenefx0.4`;
+
+### Fixed
+- **`elogind-runit` vs `seatd-runit` conflict in basestrap (issue #41)** — `elogind`/`elogind-${init}` filtered out when seatd is selected.
+- **Menu cancel tripped ERR trap** — `tui_collect_install_config` returns 1 on cancel; `start_auto_install` exits cleanly.
+- **`state_get` tripped `set -e` on missing key** — `|| true` on the grep pipeline; fixes `state_save` crash at `state_get MODE`.
+- **ERR trap reported `Exit status: 0`** — `$?` captured into `_rc` before `printf` clobbers it.
+- **`start_auto_install` unset `GUM_*`** — excluded from unset loop; unbound var under `set -u`.
+- **`tui_filter` broke piped input** — removed `</dev/tty` added in 9.5.1.2; `gum filter` reads items from stdin.
+
+### Known
+- **`gum filter --no-limit` panic** — `ToggleSelection` indexes empty slice (gum v2.0.10, `filter.go:461`). Upstream; `tui_search_extras` still passes `--no-limit`.
+
 ## v9.5.1.2 (2026-12-31) — Happy New Year
 
 ### Changed
