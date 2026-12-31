@@ -29,7 +29,7 @@ install_mango_aur() {
     chmod 440 /etc/sudoers.d/artixforge-mango
     trap 'rm -f /etc/sudoers.d/artixforge-mango; rm -rf /tmp/mango-deps' RETURN
 
-    for repo in wlroots0.19-hidpi-xprop scenefx0.4 mangowm-git; do
+    for repo in mangowm-git; do
         git clone "https://aur.archlinux.org/${repo}.git" "${aur_dir}/${repo}" || {
             log_error "Failed to clone ${repo}"
             return 1
