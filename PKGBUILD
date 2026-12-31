@@ -16,7 +16,7 @@ optdepends=(
 )
 makedepends=('git')
 source=("${pkgname}-${pkgver}.tar.gz::https://github.com/realvolk/ArtixForge/archive/refs/tags/v${pkgver}.tar.gz")
-sha256sums=('87c2e5e0fa940e0946902bcdd0487c30d717494d3291d1d35e4d6a64c6279a32')
+sha256sums=('f450523957d0e4c3c0899606ddc3c17f5e27a81178bd67945e68c40f3c659175')
 
 package() {
     install -dm755 "${pkgdir}/usr/share/artixforge"
