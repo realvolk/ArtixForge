@@ -9,14 +9,20 @@ _activate_storage() {
     if [[ "${use_luks}" == "yes" && "${use_lvm}" == "yes" ]]; then
         log_info "Opening LUKS container for LVM..."
         cryptsetup close cryptlvm 2>/dev/null || true
-        printf '%s' "$(state_get LUKS_PASS)" | cryptsetup luksOpen "${root_part}" cryptlvm - >&2
+        (
+            set +x
+            unset BASH_XTRACEFD
+            printf '%s' "$(state_get LUKS_PASS)" | cryptsetup luksOpen "${root_part}" cryptlvm -
+        ) >&2 || die "LUKS open failed on ${root_part}"
         [[ -b /dev/mapper/cryptlvm ]] || die "LUKS mapper /dev/mapper/cryptlvm not created"
     fi
 
     if [[ "${use_lvm}" == "yes" ]]; then
         log_info "Activating LVM volumes..."
         modprobe dm-mod 2>/dev/null || true
-        xtrace_safe vgchange -ay >&2 || recoverable_error "Failed to activate LVM volume group"
+        while ! xtrace_safe vgchange -ay >&2; do
+            recoverable_error "Failed to activate LVM volume group" || die "LVM activation failed"
+        done
         udevadm settle
         local lv_path="/dev/${vg_name}/root"
         if [[ ! -b "${lv_path}" ]]; then
@@ -31,7 +37,11 @@ _activate_storage() {
     if [[ "${use_luks}" == "yes" ]]; then
         log_info "Opening LUKS container..."
         cryptsetup close cryptroot 2>/dev/null || true
-        printf '%s' "$(state_get LUKS_PASS)" | cryptsetup luksOpen "${root_part}" cryptroot - >&2
+        (
+            set +x
+            unset BASH_XTRACEFD
+            printf '%s' "$(state_get LUKS_PASS)" | cryptsetup luksOpen "${root_part}" cryptroot -
+        ) >&2 || die "LUKS open failed on ${root_part}"
         printf '%s\n' "/dev/mapper/cryptroot"
         return 0
     fi
@@ -148,8 +158,20 @@ mount_filesystems() {
 
     if mountpoint -q /mnt; then
         if [[ ${is_uefi} -eq 0 ]] || mountpoint -q "${efi_mount}"; then
-            log_info "Filesystems already mounted, skipping remount."
-            return 0
+            local expected_src current_id expected_id
+            expected_src="${root_part}"
+            if [[ "${use_lvm}" == "yes" ]]; then
+                expected_src="/dev/$(state_get LVM_VG_NAME vg0)/root"
+            elif [[ "${use_luks}" == "yes" ]]; then
+                expected_src="/dev/mapper/cryptroot"
+            fi
+            current_id=$(lsblk -dno MAJ:MIN "$(findmnt -no SOURCE /mnt 2>/dev/null || true)" 2>/dev/null || true)
+            expected_id=$(lsblk -dno MAJ:MIN "${expected_src}" 2>/dev/null || true)
+            if [[ -n "${current_id}" && "${current_id}" == "${expected_id}" ]]; then
+                log_info "Filesystems already mounted, skipping remount."
+                return 0
+            fi
+            log_warn "Stale /mnt mount (current device ${current_id:-unknown}, expected ${expected_id:-unknown} from ${expected_src}) — remounting"
         fi
     fi
 

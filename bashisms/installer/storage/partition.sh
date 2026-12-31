@@ -96,11 +96,17 @@ _partition_luks_on_lvm() {
     dmsetup remove cryptlvm 2>/dev/null || true
     wipefs -af "${target}" || true
     log_info "Formatting LUKS container on ${target}..."
-    local luks_pass
-    luks_pass="$(state_get LUKS_PASS)"
-    printf '%s' "${luks_pass}" | cryptsetup luksFormat --type luks2 --pbkdf pbkdf2 "${target}" -
+    (
+        set +x
+        unset BASH_XTRACEFD
+        printf '%s' "$(state_get LUKS_PASS)" | cryptsetup luksFormat --batch-mode --type luks2 --pbkdf pbkdf2 "${target}" -
+    ) || die "LUKS format failed on ${target}"
     log_info "Opening LUKS container..."
-    printf '%s' "${luks_pass}" | cryptsetup luksOpen "${target}" cryptlvm -
+    (
+        set +x
+        unset BASH_XTRACEFD
+        printf '%s' "$(state_get LUKS_PASS)" | cryptsetup luksOpen "${target}" cryptlvm -
+    ) || die "LUKS open failed on ${target}"
     [[ -b /dev/mapper/cryptlvm ]] || die "LUKS mapper /dev/mapper/cryptlvm not created"
 
     if [[ "$(state_get LUKS_KEYFILE no)" == "yes" ]]; then
@@ -130,8 +136,12 @@ _partition_setup_lvm() {
     xtrace_safe pvcreate -ff "${lvm_target}" || die "pvcreate failed"
     xtrace_safe vgcreate "${vg_name}" "${lvm_target}" || die "vgcreate failed"
     xtrace_safe lvcreate -L 20G -n root "${vg_name}" || die "lvcreate root failed"
-    xtrace_safe lvcreate -L 8G -n home "${vg_name}" || true
-    xtrace_safe lvcreate -l 100%FREE -n data "${vg_name}" || true
+    if ! xtrace_safe lvcreate -L 8G -n home "${vg_name}"; then
+        log_warn "lvcreate home LV failed (likely insufficient VG space) — no /home LV will be created"
+    fi
+    if ! xtrace_safe lvcreate -l 100%FREE -n data "${vg_name}"; then
+        log_warn "lvcreate data LV failed (no free space) — no /data LV will be created"
+    fi
 }
 
 partition_disk() {
@@ -139,11 +149,17 @@ partition_disk() {
     disk="$(state_get DISK)"
     [[ -n "${disk}" ]] || die 'no disk selected'
     [[ -b "${disk}" ]] || die 'invalid disk device'
+    [[ "$(lsblk -dno TYPE "${disk}" 2>/dev/null)" == "disk" ]] || die "Target ${disk} is not a whole disk (type: $(lsblk -dno TYPE "${disk}" 2>/dev/null || echo unknown))"
     swap_type="$(state_get SWAP_ENABLED none)"
     swap_size="$(state_get SWAP_SIZE 0)"
 
     local use_swap="no"
-    [[ "${swap_type}" == "partition" ]] && use_swap="yes"
+    if [[ "${swap_type}" == "partition" ]]; then
+        use_swap="yes"
+        local _orig_swap="${swap_size}"
+        swap_size="$(parse_size_to_mb "${swap_size}")"
+        [[ -n "${swap_size}" && "${swap_size}" -gt 0 ]] || die "Invalid SWAP_SIZE: '${_orig_swap}' (could not parse to MB)"
+    fi
 
     _partition_wipe "${disk}"
 
@@ -158,6 +174,16 @@ partition_disk() {
         root_num=$(_get_root_partition_num "${use_swap}")
         root_part=$(get_partition_name "${disk}" "${root_num}")
         _partition_setup_lvm "${disk}" "${root_part}" "${root_num}"
+    fi
+
+    if [[ "${ARTIX_BOOT_MODE:-uefi}" != "bios" ]]; then
+        state_set EFI_PART "$(get_partition_name "${disk}" 1)"
+    fi
+    local _root_num
+    _root_num=$(_get_root_partition_num "${use_swap}")
+    state_set ROOT_PART "$(get_partition_name "${disk}" "${_root_num}")"
+    if [[ "${use_swap}" == "yes" ]]; then
+        state_set SWAP_PART "$(get_partition_name "${disk}" 2)"
     fi
 
     log_info "Partitioning complete."

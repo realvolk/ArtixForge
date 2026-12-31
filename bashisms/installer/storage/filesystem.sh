@@ -47,8 +47,6 @@ _mkfs_target() {
 
 _create_luks_keyfile() {
     local device="$1"
-    local luks_pass
-    luks_pass="$(state_get LUKS_PASS)"
     local keyfile="/crypto_keyfile.bin"
 
     log_info "Generating LUKS keyfile..."
@@ -56,10 +54,22 @@ _create_luks_keyfile() {
     chmod 000 "${keyfile}"
 
     log_info "Adding keyfile as LUKS keyslot..."
-    printf '%s' "${luks_pass}" | cryptsetup luksAddKey --key-file - "${device}" "${keyfile}" \
-        || die "Failed to add LUKS keyfile to ${device}"
+    (
+        set +x
+        unset BASH_XTRACEFD
+        printf '%s' "$(state_get LUKS_PASS)" | cryptsetup luksAddKey --batch-mode --key-file - "${device}" "${keyfile}"
+    ) || die "Failed to add LUKS keyfile to ${device}"
 
-    state_set LUKS_KEYFILE_PATH "${keyfile}"
+    if mountpoint -q /mnt 2>/dev/null; then
+        cp "${keyfile}" /mnt/crypto_keyfile.bin
+        chmod 000 /mnt/crypto_keyfile.bin
+        state_set LUKS_KEYFILE_PATH "/crypto_keyfile.bin"
+        log_info "Keyfile copied to /mnt/crypto_keyfile.bin"
+    else
+        state_set LUKS_KEYFILE_PATH "/crypto_keyfile.bin"
+        log_warn "Keyfile written to live ${keyfile}; /mnt is not mounted."
+        log_warn "Chroot stage MUST copy it to /mnt/crypto_keyfile.bin and add it to FILES=() in /etc/mkinitcpio.conf."
+    fi
     log_info "Keyfile registered on ${device}"
 }
 
@@ -68,10 +78,16 @@ _setup_luks_container() {
     local target="$1" mapper="$2"
     cryptsetup close "${mapper}" 2>/dev/null || true
     log_info "Setting up LUKS on ${target}..."
-    local luks_pass
-    luks_pass="$(state_get LUKS_PASS)"
-    printf '%s' "${luks_pass}" | cryptsetup luksFormat --type luks2 --pbkdf pbkdf2 "${target}" -
-    printf '%s' "${luks_pass}" | cryptsetup luksOpen "${target}" "${mapper}" -
+    (
+        set +x
+        unset BASH_XTRACEFD
+        printf '%s' "$(state_get LUKS_PASS)" | cryptsetup luksFormat --batch-mode --type luks2 --pbkdf pbkdf2 "${target}" -
+    ) || die "LUKS format failed on ${target}"
+    (
+        set +x
+        unset BASH_XTRACEFD
+        printf '%s' "$(state_get LUKS_PASS)" | cryptsetup luksOpen "${target}" "${mapper}" -
+    ) || die "LUKS open failed on ${target}"
 
     if [[ "$(state_get LUKS_KEYFILE no)" == "yes" ]]; then
         _create_luks_keyfile "${target}"
@@ -87,7 +103,9 @@ _format_esp() {
     modprobe vfat 2>/dev/null || true
 
     log_info "Formatting EFI partition..."
-    mkfs.fat -F32 "${efi_part}" || recoverable_error 'Failed to create FAT32 EFI filesystem'
+    while ! mkfs.fat -F32 "${efi_part}"; do
+        recoverable_error 'Failed to create FAT32 EFI filesystem' || die 'mkfs.fat failed on EFI partition'
+    done
     partprobe "${disk}" || true
     udevadm settle || true
 
@@ -191,7 +209,11 @@ create_filesystems() {
 
     log_info "Wiping old filesystem signatures..."
     [[ -n "${efi_part}" ]] && wipefs -af "${efi_part}" || true
-    wipefs -af "${root_part}" || true
+    if [[ "${use_lvm}" == "yes" ]]; then
+        log_info "Skipping wipefs on ${root_part} — LVM/LUKS signature must be preserved for ${use_luks:+LUKS+}LVM setup"
+    else
+        wipefs -af "${root_part}" || true
+    fi
     if [[ "${use_swap}" == "yes" && -n "${swap_part}" ]]; then
         wipefs -af "${swap_part}" || true
     fi

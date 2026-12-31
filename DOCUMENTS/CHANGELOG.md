@@ -1,5 +1,9 @@
 # Changelog
 
+## Happy New Years
+
+- **Nuked xorg-tearfree**.
+
 ## v9.5.1.1 (2026-09-27) — Artix Installer
 
 ### Fixed
