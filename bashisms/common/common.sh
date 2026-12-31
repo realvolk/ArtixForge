@@ -79,7 +79,7 @@ _enable_debug_mode() {
     export BASH_XTRACEFD=19
     export PS4='+ ${BASH_SOURCE##*/}:${LINENO}:${FUNCNAME[*]:-}: '
     set -x
-    trap 'printf "!!! ERROR at %s:%s in %s (rc=%s)\n" "${BASH_SOURCE##*/}" "${LINENO}" "${FUNCNAME[*]:-main}" "$?" >&19; installer_error "$?" "${LINENO}"' ERR
+    trap '_rc=$?; printf "!!! ERROR at %s:%s in %s (rc=%s)\n" "${BASH_SOURCE##*/}" "${LINENO}" "${FUNCNAME[*]:-main}" "$_rc" >&19; installer_error "$_rc" "${LINENO}"' ERR
 }
 
 _refresh_mirrors() {

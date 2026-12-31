@@ -387,7 +387,10 @@ start_auto_install() {
     for key in "${STATE_KEYS[@]}"; do
         unset "${key}" 2>/dev/null || true
     done
-    tui_collect_install_config
+    if ! tui_collect_install_config; then
+        log_info "Installation cancelled by user."
+        exit 0
+    fi
 
     state_save
     rm -f /tmp/artix-installer/stages/*.done 2>/dev/null || true

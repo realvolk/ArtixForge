@@ -178,13 +178,13 @@ tui_collect_install_config() {
     if [[ "${ARTIX_BOOT_MODE:-uefi}" == "bios" ]]; then
         tui_msg_quick "BIOS Mode" "Legacy BIOS boot detected. UEFI features (UKI, EFIStub, rEFInd, Limine) are disabled."
     fi
-    tui_select_theme
-    tui_select_disk
+    tui_select_theme           || return 1
+    tui_select_disk            || return 1
     if tui_quick_install; then
         if [[ "$(state_get POWER_USER no)" == "yes" ]]; then
-            tui_select_poweruser
+            tui_select_poweruser   || return 1
         fi
-        return
+        return 0
     fi
 
     local quick_vars=(
@@ -200,32 +200,32 @@ tui_collect_install_config() {
     done
     state_set QUICK_INSTALL "no"
 
-    tui_select_init
-    tui_select_filesystem
-    tui_select_btrfs_layout
-    tui_select_bootloader
-    tui_select_uki
-    tui_select_kernel
-    tui_select_poweruser
-    tui_select_microcode
-    tui_select_desktop
-    tui_select_display_manager
-    tui_select_xstack
-    tui_select_network_stack
-    tui_select_audio_stack
-    tui_select_shell
-    tui_select_priv_escalation
-    tui_select_extras
-    tui_select_luks
-    tui_select_swap
-    tui_select_auris
-    tui_select_arch_repos
-    tui_select_offline_mode
-    tui_select_hostname
-    tui_select_timezone
-    tui_select_locale
-    tui_select_keyboard_layout
-    tui_configure_users
-    tui_show_sanity_warnings
-    tui_show_summary
+    tui_select_init            || return 1
+    tui_select_filesystem      || return 1
+    tui_select_btrfs_layout    || return 1
+    tui_select_bootloader      || return 1
+    tui_select_uki             || return 1
+    tui_select_kernel          || return 1
+    tui_select_poweruser       || return 1
+    tui_select_microcode       || return 1
+    tui_select_desktop         || return 1
+    tui_select_display_manager || return 1
+    tui_select_xstack          || return 1
+    tui_select_network_stack   || return 1
+    tui_select_audio_stack     || return 1
+    tui_select_shell           || return 1
+    tui_select_priv_escalation || return 1
+    tui_select_extras          || return 1
+    tui_select_luks            || return 1
+    tui_select_swap            || return 1
+    tui_select_auris           || return 1
+    tui_select_arch_repos      || return 1
+    tui_select_offline_mode    || return 1
+    tui_select_hostname        || return 1
+    tui_select_timezone        || return 1
+    tui_select_locale          || return 1
+    tui_select_keyboard_layout || return 1
+    tui_configure_users        || return 1
+    tui_show_sanity_warnings   || return 1
+    tui_show_summary           || return 1
 }
