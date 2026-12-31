@@ -86,6 +86,15 @@ EOF
     local seat_pkg
     seat_pkg="$(resolve_seat_package "${wm_de}")"
     if [[ -n "${seat_pkg}" && "${init}" != "busybox" ]]; then
+        local -a filtered=()
+        local p
+        for p in "${pkgs[@]}"; do
+            case "${p}" in
+                elogind|elogind-"${init}") continue ;;
+            esac
+            filtered+=("${p}")
+        done
+        pkgs=("${filtered[@]}")
         pkgs+=("${seat_pkg}" "${seat_pkg}-${init}")
     elif [[ "${init}" != "busybox" ]]; then
         local elogind_pkg
