@@ -8,7 +8,7 @@ readonly LOG_DIR="${STATE_ROOT}/logs"
 
 declare -ga STATE_KEYS
 STATE_KEYS=(
-    MODE DISK FS_TYPE INIT USE_LUKS LUKS_PASS LUKS_KEYFILE LUKS_KEYFILE_PATH
+    MODE DISK EFI_PART ROOT_PART SWAP_PART FS_TYPE INIT USE_LUKS LUKS_PASS LUKS_KEYFILE LUKS_KEYFILE_PATH
     BOOTLOADER DISPLAY_MANAGER AUDIO_STACK SWAP_ENABLED SWAP_SIZE ZRAM_PERCENT
     EXTRAS KERNEL_CHOICE KERNEL_IMAGE INITRAMFS_IMAGE MICROCODE_IMAGE
     MICROCODE_OVERRIDE HOSTNAME TIMEZONE LOCALE KEYMAP BTRFS_LAYOUT WM_DE
@@ -39,6 +39,9 @@ declare -gA STATE_DEFAULTS
 STATE_DEFAULTS=(
     [MODE]=auto
     [DISK]=""
+    [EFI_PART]=""
+    [ROOT_PART]=""
+    [SWAP_PART]=""
     [FS_TYPE]=ext4
     [INIT]=openrc
     [USE_LUKS]=no
@@ -163,7 +166,7 @@ STATE_VALIDATORS=(
     [INIT]="^(openrc|runit|dinit|s6|busybox)$"
     [BOOTLOADER]="^(grub|refind|efistub|limine|uboot)$"
     [PRIV_ESCALATION]="^(sudo|doas|none)$"
-    [X_STACK]="^(xorg|xorg-tearfree|wayland|none)$"
+    [X_STACK]="^(xorg|wayland|none)$"
     [USE_LUKS]="^(yes|no)$"
     [USE_LVM]="^(yes|no)$"
     [GENERATE_UKI]="^(yes|no)$"

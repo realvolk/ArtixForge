@@ -14,7 +14,9 @@ disclaimer of liability applies in full.
 
 All contributions (pull requests, patches, suggestions) are reviewed
 carefully before acceptance. By submitting code, you confirm that you have
-the right to contribute it under the project's license.
+the right to contribute it under the project's license
+(GPL-3.0-or-later), and that your contribution may be distributed under
+those terms.
 
 Before submitting, contributors are expected to have tested their changes
 locally, including running through multiple representative installation
@@ -35,7 +37,7 @@ without prior public testing or review. All such commits remain subject to
 the license's disclaimer of liability.
 
 Artix Installer (packaged as `artixforge`) is available in the Artix
-`[galaxy-gremlins]` repository. Packagers should follow the Artix Linux
+`[galaxy]` repository. Packagers should follow the Artix Linux
 packaging guidelines when submitting updates.
 
 Malicious or intentionally harmful contributions will be rejected and the

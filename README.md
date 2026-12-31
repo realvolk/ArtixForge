@@ -21,12 +21,12 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v9.5.1.1-blue?style=flat-square" alt="Version">
-  <img src="https://img.shields.io/badge/Stable-v9.5.1.0-3572a5?style=flat-square" alt="Stable Release">
-  <img src="https://img.shields.io/badge/Artix-[galaxy--gremlins]-blue?style=flat-square&logo=artixlinux" alt="Artix Galaxy-Gremlins">
+  <img src="https://img.shields.io/badge/Version-v9.5.1.2-blue?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/Stable-v9.5.1.2-3572a5?style=flat-square" alt="Stable Release">
+  <img src="https://img.shields.io/badge/Artix-[galaxy]-blue?style=flat-square&logo=artixlinux" alt="Artix Galaxy">
   <img src="https://img.shields.io/badge/Language-Bash-4EAA25?style=flat-square&logo=gnu-bash" alt="Bash">
   <img src="https://img.shields.io/badge/TUI-gum-FFB6C1?style=flat-square" alt="gum">
-  <img src="https://img.shields.io/badge/License-IRX_1.0-yellow?style=flat-square" alt="License">
+  <img src="https://img.shields.io/badge/License-GPLv3-blue?style=flat-square" alt="License">
 </p>
 
 ---
@@ -125,7 +125,7 @@ A debug toggle is available for every mode.
 | Network | NetworkManager, dhcpcd+iwd, ConnMan, none |
 | Audio | PipeWire, PulseAudio, none |
 | Shell | bash, zsh, fish |
-| Display stack | X.Org, X.Org (tearfree) |
+| Display stack | X.Org, Wayland |
 | Coreutils | GNU, BusyBox, uutils, Artix Installer minimal, Custom |
 | Privilege escalation | sudo, doas |
 | Encryption | LUKS full-disk, LUKS-on-LVM |
@@ -230,5 +230,5 @@ submissions, and [code of conduct](DOCUMENTS/CODE_OF_CONDUCT.md).
 
 # License
 
-Licensed under the [IRX License 1.0](DOCUMENTS/LICENSE)
+Licensed under the [GNU General Public License v3.0 or later](DOCUMENTS/LICENSE).
 © [Volk](https://github.com/realvolk) 2026.

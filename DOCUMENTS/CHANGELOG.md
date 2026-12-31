@@ -1,8 +1,30 @@
 # Changelog
 
-## Happy New Years
+## v9.5.1.2 (2026-12-31) — Happy New Year
 
-- **Nuked xorg-tearfree**.
+### Changed
+- **License → GPLv3-or-later** — replaces IRX 1.0. `LICENSE`, README badge/footer, `PKGBUILD` (`GPL-3.0-or-later`), CONTRIBUTING clause, `TRADEMARKS.md` (IRX §3b/§4 refs dropped).
+- **Logging consolidated in `common.sh`** — `log_info`/`log_warn`/`log_error`, `_ensure_log_dirs`, `theme_ansi` removed from `tui/core.sh`. Theme via `GUM_ACCENT_COLOR`/`GUM_TITLE_COLOR`.
+- **`recoverable_error` now retries** — returns 0 = retry, callers loop. `require_internet` split into `_probe_internet` + retry loop; four independent probes instead of if/elif cascade. `retry_command` is `set -e`-safe.
+- **`_self_update_and_reexec` targets the git clone** — `ARTIX_ORIGIN_DIR` exported at launch. Packaged installs told to `pacman -Syu artixforge`. Debug trap chains `installer_error`.
+- **`stage_poweruser` sources fixed** — dropped `SCRIPT_DIR` re-sources; fixed `common.sh.bash` brace expansion. `stage_chroot`: `SCRIPT_DIR` → `BASHISMS_DIR`.
+- **Post-stage env exports shell-safe** — `STATE_KEYS_CHROOT` values `printf '%q'`-escaped.
+
+### Fixed
+- **Layout repair called unsourced function** — `install` uses `_bootstrap_update`; `common.sh`'s `_self_update_and_reexec` stays for runtime.
+- **Runtime-dir relaunch nested on second run** — `rm -rf` before copy; failed `exec` dies instead of exit 0.
+- **`start_auto_install` unset list incomplete** — iterates `STATE_KEYS` (~95 keys) instead of hardcoded ~30; fixes quick-profile bleed into fresh install.
+- **`stage_preflight` `recoverable_error` retry was a no-op** — retry loops on `pacman -S` and `pacman -Q` verification. Added `mkfs.ext4` check.
+- **`_generate_bug_report` aborted on first missing log** — `if [[ -f ]]` instead of `[[ ]] &&`.
+- **`installer_error`/`installer_abort` `clear` unguarded** — `2>/dev/null || true`.
+- **`stage_poweruser || true` swallowed failures** — proper `if`/`die`.
+- **`source_tree` no explicit return** — `return 0`.
+- **Partition paths dropped by `state_save`** — `EFI_PART`, `ROOT_PART`, `SWAP_PART` added to `STATE_KEYS` + defaults.
+- **`tui_msg` showed a Yes/No dialog** — now `read -s -p "Press Enter..."`. **`tui_filter` missing `</dev/tty`**.
+
+### Removed
+- **`xorg-server-tearfree` / `xorg-tearfree` X_STACK variant** — Dropped from `xstack.sh`, `detect_xstack`, `tui_select_xstack`, `_quick_profile_infer_de`, `install_desktop` filter, `validate_display_stack`, sanity-check regex. Docs updated.
+- **`info()`** in `common.sh` — no callers. **`self_update_installer`** in `install` — superseded.
 
 ## v9.5.1.1 (2026-09-27) — Artix Installer
 

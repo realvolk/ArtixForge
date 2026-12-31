@@ -10,26 +10,45 @@ _ensure_log_dirs() {
     [[ -d /mnt ]] && mkdir -p "$(dirname "${CHROOT_LOG}")" 2>/dev/null || true
 }
 
+theme_ansi() {
+    local gum_code="${1:-212}"
+    case "${gum_code}" in
+        212) printf '\e[38;5;212m' ;;
+        39)  printf '\e[38;5;39m' ;;
+        245) printf '\e[38;5;245m' ;;
+        250) printf '\e[38;5;250m' ;;
+        3)   printf '\e[38;5;3m' ;;
+        34)  printf '\e[38;5;34m' ;;
+        117) printf '\e[38;5;117m' ;;
+        196) printf '\e[38;5;196m' ;;
+        255) printf '\e[38;5;255m' ;;
+        11)  printf '\e[38;5;11m' ;;
+        *)   printf '\e[38;5;%sm' "${gum_code}" ;;
+    esac
+}
+
 log_info() {
+    local msg="${1}"
+    local colour
+    colour=$(theme_ansi "${GUM_ACCENT_COLOR:-34}")
     _ensure_log_dirs
-    printf '\e[1;34m[*] %s\e[0m\n' "$*" | tee -a "${LOG_FILE}" >&2
-    [[ -d /mnt ]] && printf '[*] %s\n' "$*" >> "${CHROOT_LOG}" 2>/dev/null || true
+    printf '%s[*] %s\e[0m\n' "${colour}" "${msg}" | tee -a "${LOG_FILE}" >&2
+    [[ -d /mnt ]] && printf '[*] %s\n' "${msg}" >> "${CHROOT_LOG}" 2>/dev/null || true
 }
 
 log_warn() {
-    _ensure_log_dirs
-    printf '\e[1;33m[!] %s\e[0m\n' "$*" | tee -a "${LOG_FILE}" >&2
-}
-
-warn_collect() {
     local msg="${1}"
-    WARNING_LOG="${WARNING_LOG}  - ${msg}\n"
-    log_warn "${msg}"
+    local colour
+    colour=$(theme_ansi "${GUM_TITLE_COLOR:-212}")
+    _ensure_log_dirs
+    printf '%s[!] %s\e[0m\n' "${colour}" "${msg}" | tee -a "${LOG_FILE}" >&2
+    [[ -d /mnt ]] && printf '[!] %s\n' "${msg}" >> "${CHROOT_LOG}" 2>/dev/null || true
 }
 
 log_error() {
+    local msg="${1}"
     _ensure_log_dirs
-    printf '\e[1;31m[✗] %s\e[0m\n' "$*" | tee -a "${LOG_FILE}" >&2
+    printf '\e[1;31m[✗] %s\e[0m\n' "${msg}" | tee -a "${LOG_FILE}" >&2
 }
 
 die() {
@@ -43,37 +62,142 @@ warn() {
     log_warn "${message^}"
 }
 
-info() {
-    local message="${1:-info}"
-    log_info "${message}"
+warn_collect() {
+    local msg="${1}"
+    WARNING_LOG="${WARNING_LOG}  - ${msg}\n"
+    log_warn "${msg}"
 }
 
 require_root() {
     [[ "${EUID}" -eq 0 ]] || die 'must be run as root'
 }
 
-require_internet() {
+_enable_debug_mode() {
+    export ARTIX_DEBUG='true'
+    mkdir -p /tmp/artix-installer/logs
+    exec 19> "/tmp/artix-installer/logs/artix-debug.log"
+    export BASH_XTRACEFD=19
+    export PS4='+ ${BASH_SOURCE##*/}:${LINENO}:${FUNCNAME[*]:-}: '
+    set -x
+    trap 'printf "!!! ERROR at %s:%s in %s (rc=%s)\n" "${BASH_SOURCE##*/}" "${LINENO}" "${FUNCNAME[*]:-main}" "$?" >&19; installer_error "$?" "${LINENO}"' ERR
+}
+
+_refresh_mirrors() {
+    log_info "Refreshing mirrors and retrying..."
+    if [[ -f /etc/pacman.d/mirrorlist.orig ]]; then
+        cp /etc/pacman.d/mirrorlist.orig /etc/pacman.d/mirrorlist
+    fi
+    pacman -Syy --noconfirm 2>/dev/null || true
+}
+
+_self_update_and_reexec() {
+    local origin="${ARTIX_ORIGIN_DIR:-${BASE_DIR:-}}"
+    local update_dir="/tmp/artixforge-update"
+
+    if [[ -z "${origin}" || ! -d "${origin}" ]]; then
+        log_error "Cannot determine installer origin directory; update manually."
+        return 1
+    fi
+
+    if [[ ! -d "${origin}/.git" ]]; then
+        log_warn "Installed from a package (no .git at ${origin})."
+        log_warn "Update via: sudo pacman -Syu artixforge"
+        return 1
+    fi
+
+    local current_branch
+    current_branch="$(git -C "${origin}" rev-parse --abbrev-ref HEAD 2>/dev/null || echo main)"
+
+    log_info "Updating ArtixForge from GitHub..."
+    rm -rf "${update_dir}"
+    git clone --depth 1 --branch "${current_branch}" \
+        https://github.com/realvolk/ArtixForge.git "${update_dir}" || {
+        log_warn "Update failed – check network"
+        return 1
+    }
+    if [[ ! -f "${update_dir}/install" ]]; then
+        log_warn "Update failed – invalid payload (no install script)"
+        rm -rf "${update_dir}"
+        return 1
+    fi
+    find "${origin}" -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
+    cp -a "${update_dir}/." "${origin}/"
+    chmod +x "${origin}/install"
+    rm -rf "${update_dir}"
+
+    log_info "ArtixForge updated at ${origin}. Restarting..."
+    unset ARTIX_RUNTIME_DIR
+    exec "${origin}/install"
+}
+
+recoverable_error() {
+    local msg="${1}"
+    log_error "${msg}"
+
+    if ! command -v gum &>/dev/null || [[ ! -c /dev/tty ]]; then
+        return 1
+    fi
+
+    local action
+    action=$(tui_menu "Error" "${msg}" \
+        "Retry" \
+        "Retry with Debug Mode (writes detailed log)" \
+        "Refresh mirrors and retry" \
+        "Update ArtixForge and retry" \
+        "Abort") || return 1
+
+    case "${action}" in
+        "Retry")
+            return 0
+            ;;
+        "Retry with Debug"*)
+            _enable_debug_mode
+            log_info "Debug mode enabled — retrying..."
+            return 0
+            ;;
+        "Refresh mirrors"*)
+            _refresh_mirrors
+            return 0
+            ;;
+        "Update ArtixForge"*)
+            if _self_update_and_reexec; then
+                return 0
+            fi
+            return 1
+            ;;
+        "Abort")
+            die "Installation aborted by user"
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
+
+_probe_internet() {
     if [[ -d /mnt/repo || -d /run/artix/repo ]]; then
         export ALLOW_OFFLINE=yes
         log_info "Local repository detected – enabling offline mode"
         return 0
     fi
 
-    if command -v dig &>/dev/null; then
-        if dig +short +timeout=3 cloudflare.com &>/dev/null; then
-            return 0
-        fi
-    elif command -v nslookup &>/dev/null; then
-        if nslookup -timeout=3 cloudflare.com &>/dev/null; then
-            return 0
-        fi
-    elif command -v curl &>/dev/null; then
-        if curl -fsSL --max-time 5 https://1.1.1.1 &>/dev/null; then
-            return 0
-        fi
-    elif ping -c 1 -W 3 1.1.1.1 &>/dev/null; then
+    if command -v dig &>/dev/null && dig +short +timeout=3 cloudflare.com &>/dev/null; then
         return 0
     fi
+    if command -v nslookup &>/dev/null && nslookup -timeout=3 cloudflare.com &>/dev/null; then
+        return 0
+    fi
+    if command -v curl &>/dev/null && curl -fsSL --max-time 5 https://1.1.1.1 &>/dev/null; then
+        return 0
+    fi
+    if command -v ping &>/dev/null && ping -c 1 -W 3 1.1.1.1 &>/dev/null; then
+        return 0
+    fi
+    return 1
+}
+
+require_internet() {
+    _probe_internet && return 0
 
     if [[ "${ALLOW_OFFLINE:-no}" == "yes" ]]; then
         warn 'continuing in offline mode'
@@ -82,62 +206,66 @@ require_internet() {
 
     warn 'no internet connection detected'
 
-    if ! tui_yesno "Network Setup" "No internet detected. Configure network now?"; then
-        recoverable_error 'no internet connection'
-        return 1
-    fi
+    while true; do
+        if ! tui_yesno "Network Setup" "No internet detected. Configure network now?"; then
+            recoverable_error 'no internet connection' && continue
+            return 1
+        fi
 
-    local net_type
-    net_type=$(tui_menu "Network Type" "Select connection type:" \
-        "DHCP (automatic)" \
-        "WiFi" \
-        "Static IP") || { recoverable_error 'no internet connection'; return 1; }
+        local net_type
+        net_type=$(tui_menu "Network Type" "Select connection type:" \
+            "DHCP (automatic)" \
+            "WiFi" \
+            "Static IP") || { recoverable_error 'no internet connection' && continue; return 1; }
 
-    case "${net_type}" in
-        *DHCP*)
-            dhcpcd -q 2>/dev/null || true
-            ;;
-        *WiFi*)
-            command -v iwctl &>/dev/null || pacman -S --noconfirm iwd
-            iwctl station list
-            local wifi_iface wifi_ssid wifi_pass
-            wifi_iface=$(iwctl station list | grep -oP 'wlan\S+' | head -n1)
-            [[ -n "${wifi_iface}" ]] || wifi_iface=$(tui_input "WiFi" "Enter wireless interface:" "wlan0")
-            wifi_ssid=$(tui_input "WiFi" "Enter SSID:")
-            wifi_pass=$(tui_password "WiFi" "Enter passphrase:")
-            iwctl station "${wifi_iface}" connect "${wifi_ssid}" --passphrase "${wifi_pass}" || {
-                log_warn "WiFi connection failed."
-                recoverable_error 'no internet connection'
+        case "${net_type}" in
+            *DHCP*)
+                dhcpcd -q 2>/dev/null || true
+                ;;
+            *WiFi*)
+                command -v iwctl &>/dev/null || pacman -S --noconfirm iwd || {
+                    log_warn "Could not install iwd."
+                    recoverable_error 'WiFi setup failed' && continue
+                    return 1
+                }
+                iwctl station list
+                local wifi_iface wifi_ssid wifi_pass
+                wifi_iface=$(iwctl station list | grep -oP 'wlan\S+' | head -n1)
+                [[ -n "${wifi_iface}" ]] || wifi_iface=$(tui_input "WiFi" "Enter wireless interface:" "wlan0")
+                wifi_ssid=$(tui_input "WiFi" "Enter SSID:")
+                wifi_pass=$(tui_password "WiFi" "Enter passphrase:")
+                if ! iwctl station "${wifi_iface}" connect "${wifi_ssid}" --passphrase "${wifi_pass}"; then
+                    log_warn "WiFi connection failed."
+                    recoverable_error 'WiFi connection failed' && continue
+                    return 1
+                fi
+                ;;
+            *Static*)
+                local ip mask gw dns iface
+                ip=$(tui_input "Static IP" "IP address:" "192.168.1.100")
+                mask=$(tui_input "Static IP" "Netmask (CIDR):" "24")
+                gw=$(tui_input "Static IP" "Gateway:" "192.168.1.1")
+                dns=$(tui_input "Static IP" "DNS server:" "1.1.1.1")
+                iface=$(ip route | grep default | grep -oP 'dev \K\S+' | head -n1)
+                [[ -n "${iface}" ]] || iface=$(tui_input "Static IP" "Interface:" "eth0")
+                ip addr add "${ip}/${mask}" dev "${iface}" 2>/dev/null || true
+                ip route add default via "${gw}" 2>/dev/null || true
+                echo "nameserver ${dns}" > /etc/resolv.conf
+                ;;
+            *)
                 return 1
-            }
-            ;;
-        *Static*)
-            local ip mask gw dns
-            ip=$(tui_input "Static IP" "IP address:" "192.168.1.100")
-            mask=$(tui_input "Static IP" "Netmask (CIDR):" "24")
-            gw=$(tui_input "Static IP" "Gateway:" "192.168.1.1")
-            dns=$(tui_input "Static IP" "DNS server:" "1.1.1.1")
-            local iface
-            iface=$(ip route | grep default | grep -oP 'dev \K\S+' | head -n1)
-            [[ -n "${iface}" ]] || iface=$(tui_input "Static IP" "Interface:" "eth0")
-            ip addr add "${ip}/${mask}" dev "${iface}" 2>/dev/null || true
-            ip route add default via "${gw}" 2>/dev/null || true
-            echo "nameserver ${dns}" > /etc/resolv.conf
-            ;;
-    esac
+                ;;
+        esac
 
-    if command -v curl &>/dev/null; then
-        if curl -fsSL --max-time 5 https://1.1.1.1 &>/dev/null; then
+        if _probe_internet; then
             log_info "Network configured successfully."
             return 0
         fi
-    elif ping -c 1 -W 3 1.1.1.1 &>/dev/null; then
-        log_info "Network configured successfully."
-        return 0
-    fi
 
-    recoverable_error 'network configuration failed. No internet connection'
-    return 1
+        if ! recoverable_error 'network configuration failed. No internet connection'; then
+            return 1
+        fi
+    done
 }
 
 get_partition_name() {
@@ -162,7 +290,7 @@ validate_display_stack() {
     local x_stack
     x_stack="$(state_get X_STACK xorg | tr -d '[:space:]')"
 
-    if [[ "${x_stack}" != "xorg" && "${x_stack}" != "xorg-tearfree" ]]; then
+    if [[ "${x_stack}" != "xorg" ]]; then
         return 0
     fi
 
@@ -203,8 +331,10 @@ retry_command() {
 
     local i output rc
     for ((i=1; i<=retries; i++)); do
+        set +e
         output=$("$@" 2>&1)
         rc=$?
+        set -e
 
         if [[ ${rc} -eq 0 ]]; then
             return 0
@@ -222,7 +352,7 @@ retry_command() {
 
         if echo "${output}" | grep -qiE 'signature.*(invalid|corrupted)|PGP.*invalid|unknown trust'; then
             log_error "${desc} failed with signature errors — keyring may be corrupted"
-            recoverable_error "${desc} failed — signature verification error. Keyring may need repair."
+            recoverable_error "${desc} failed — signature verification error. Keyring may need repair." && continue
             return 1
         fi
 
@@ -230,7 +360,7 @@ retry_command() {
             log_error "${desc} failed with corrupted package — clearing cache and refreshing mirrors"
             rm -f /var/cache/pacman/pkg/*.part /var/cache/pacman/pkg/*.tar.zst 2>/dev/null || true
             pacman -Syy --noconfirm 2>/dev/null || true
-            recoverable_error "${desc} failed — package may be corrupted. Mirrors refreshed."
+            recoverable_error "${desc} failed — package may be corrupted. Mirrors refreshed." && continue
             return 1
         fi
 
@@ -275,75 +405,6 @@ curl_resume() {
     fi
     curl -L -o "${out}" "${url}" || { log_error "Download failed: ${url}"; return 1; }
     return 0
-}
-
-recoverable_error() {
-    local msg="${1}"
-    log_error "${msg}"
-
-    if ! command -v gum &>/dev/null || [[ ! -c /dev/tty ]]; then
-        return 1
-    fi
-
-    while true; do
-        local action
-        action=$(tui_menu "Error" "${msg}" \
-            "Retry" \
-            "Retry with Debug Mode (writes detailed log)" \
-            "Refresh mirrors and retry" \
-            "Update ArtixForge and retry" \
-            "Abort") || exit 1
-
-        case "${action}" in
-            "Retry")
-                return 0
-                ;;
-            "Retry with Debug"*)
-                export ARTIX_DEBUG='true'
-                mkdir -p /tmp/artix-installer/logs
-                exec 19> "/tmp/artix-installer/logs/artix-debug.log"
-                export BASH_XTRACEFD=19
-                export PS4='+ ${BASH_SOURCE}:${LINENO}:${FUNCNAME[0]}: '
-                set -x
-                log_info "Debug mode enabled — retrying..."
-                return 0
-                ;;
-            "Refresh mirrors"*)
-                log_info "Refreshing mirrors and retrying..."
-                if [[ -f /etc/pacman.d/mirrorlist.orig ]]; then
-                    cp /etc/pacman.d/mirrorlist.orig /etc/pacman.d/mirrorlist
-                fi
-                pacman -Syy --noconfirm 2>/dev/null || true
-                return 0
-                ;;
-            "Update ArtixForge"*)
-                log_info "Updating ArtixForge from GitHub..."
-                local update_dir="/tmp/artixforge-update"
-                local current_branch
-                current_branch="$(git -C "${BASE_DIR}" rev-parse --abbrev-ref HEAD 2>/dev/null || echo main)"
-                rm -rf "${update_dir}"
-                git clone --depth 1 --branch "${current_branch}" \
-                    https://github.com/realvolk/ArtixForge.git "${update_dir}" || {
-                    log_warn "Update failed – check network"
-                    continue
-                }
-                if [[ ! -f "${update_dir}/install" ]]; then
-                    log_warn "Update failed – invalid payload (no install script)"
-                    rm -rf "${update_dir}"
-                    continue
-                fi
-                find "${BASE_DIR}" -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
-                cp -a "${update_dir}/." "${BASE_DIR}/"
-                chmod +x "${BASE_DIR}/install"
-                rm -rf "${update_dir}"
-                log_info "ArtixForge updated. Restarting installer – use Resume to continue."
-                exec "${BASE_DIR}/install"
-                ;;
-            "Abort")
-                die "Installation aborted by user"
-                ;;
-        esac
-    done
 }
 
 parse_size_to_mb() {

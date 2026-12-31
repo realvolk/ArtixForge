@@ -53,21 +53,30 @@ stage_preflight() {
     case "${fs_type}" in
         xfs)      command_exists mkfs.xfs || pkgs+=(xfsprogs) ;;
         f2fs)     command_exists mkfs.f2fs || pkgs+=(f2fs-tools) ;;
+        ext4)     command_exists mkfs.ext4 || pkgs+=(e2fsprogs) ;;
     esac
 
     if [[ ${#pkgs[@]} -gt 0 ]]; then
         log_info "Installing required tools: ${pkgs[*]}"
-        if ! pacman -S --noconfirm --needed "${pkgs[@]}"; then
+        while ! pacman -S --noconfirm --needed "${pkgs[@]}"; do
             pacman -Sy --noconfirm || true
-            if ! pacman -S --noconfirm --needed "${pkgs[@]}"; then
+            if ! recoverable_error "Package installation failed. Check network and mirrorlist."; then
                 log_error "Failed to install: ${pkgs[*]}"
-                recoverable_error "Package installation failed. Check network and mirrorlist."
+                return 1
             fi
-        fi
+        done
         log_info "Preflight dependencies installed.";
+
+        local pkg pkg_name
         for pkg in "${pkgs[@]}"; do
-            local pkg_name="${pkg##*/}"
-            pacman -Q "${pkg_name}" &>/dev/null || recoverable_error "Failed to install ${pkg}"
+            pkg_name="${pkg##*/}"
+            while ! pacman -Q "${pkg_name}" &>/dev/null; do
+                log_warn "Package ${pkg_name} not installed after transaction — retrying"
+                pacman -S --noconfirm --needed "${pkg_name}" || true
+                if ! recoverable_error "Failed to install ${pkg}"; then
+                    return 1
+                fi
+            done
         done
     fi;
 

@@ -29,7 +29,7 @@ stage_post() {
     local env_exports=""
     local key
     for key in "${STATE_KEYS_CHROOT[@]}"; do
-        env_exports+="export ${key}=\"$(state_get "${key}" "${STATE_DEFAULTS[$key]:-}")\""$'\n'
+        env_exports+="export ${key}=$(printf '%q' "$(state_get "${key}" "${STATE_DEFAULTS[$key]:-}")")"$'\n'
     done
 
     mkdir -p /tmp/artix-installer/logs

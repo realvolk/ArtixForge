@@ -4,60 +4,12 @@ set -Eeuo pipefail
 GUM_TITLE_COLOR="${GUM_TITLE_COLOR:-212}"
 GUM_ACCENT_COLOR="${GUM_ACCENT_COLOR:-34}"
 
-LOG_FILE="/tmp/artix-installer/install.log"
-CHROOT_LOG="/mnt/var/log/artix-installer.log"
-
-_ensure_log_dirs() {
-    mkdir -p "$(dirname "${LOG_FILE}")"
-    [[ -d /mnt ]] && mkdir -p "$(dirname "${CHROOT_LOG}")" 2>/dev/null || true
-}
-
-theme_ansi() {
-    local gum_code="${1:-212}"
-    case "${gum_code}" in
-        212) printf '\e[38;5;212m' ;;
-        39)  printf '\e[38;5;39m' ;;
-        245) printf '\e[38;5;245m' ;;
-        250) printf '\e[38;5;250m' ;;
-        3)   printf '\e[38;5;3m' ;;
-        34)  printf '\e[38;5;34m' ;;
-        117) printf '\e[38;5;117m' ;;
-        196) printf '\e[38;5;196m' ;;
-        255) printf '\e[38;5;255m' ;;
-        11)  printf '\e[38;5;11m' ;;
-        *)   printf '\e[38;5;%sm' "${gum_code}" ;;
-    esac
-}
-
-log_info() {
-    local msg="${1}"
-    local colour
-    colour=$(theme_ansi "${GUM_ACCENT_COLOR:-34}")
-    _ensure_log_dirs
-    printf '%s[*] %s\e[0m\n' "${colour}" "${msg}" | tee -a "${LOG_FILE}" >&2
-    [[ -d /mnt ]] && printf '[*] %s\n' "${msg}" >> "${CHROOT_LOG}" 2>/dev/null || true
-}
-
-log_warn() {
-    local msg="${1}"
-    local colour
-    colour=$(theme_ansi "${GUM_TITLE_COLOR:-212}")
-    _ensure_log_dirs
-    printf '%s[!] %s\e[0m\n' "${colour}" "${msg}" | tee -a "${LOG_FILE}" >&2
-    [[ -d /mnt ]] && printf '[!] %s\n' "${msg}" >> "${CHROOT_LOG}" 2>/dev/null || true
-}
-
-log_error() {
-    local msg="${1}"
-    _ensure_log_dirs
-    printf '\e[1;31m[✗] %s\e[0m\n' "${msg}" | tee -a "${LOG_FILE}" >&2
-}
-
 tui_msg() {
     local title="${1}" msg="${2}"
     gum style --bold --foreground "${GUM_TITLE_COLOR}" "── ${title} ──"
     gum format "${msg}"
-    gum confirm "Press Enter to continue" --affirmative="OK" --timeout=0 </dev/tty 2>/dev/null || true
+    read -r -s -p "Press Enter to continue..." </dev/tty
+    printf '\n'
 }
 
 tui_yesno() {
@@ -135,7 +87,7 @@ tui_filter() {
     shift 2
     gum style --bold --foreground "${GUM_TITLE_COLOR}" "── ${title} ──" >&2
     [[ -n "${msg}" ]] && gum format "${msg}" >&2
-    gum filter --height=20 "$@"
+    gum filter --height=20 "$@" </dev/tty
 }
 
 tui_radiolist() {

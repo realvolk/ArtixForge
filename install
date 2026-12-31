@@ -5,21 +5,58 @@ SELF_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
 BASE_DIR="${SELF_PATH%/*}"
 BASHISMS_DIR="${BASE_DIR}/bashisms"
 
-if [[ "${ARTIX_RUNTIME_DIR:-}" != "/tmp/artix-run" && -d /tmp ]]; then
-    mkdir -p /tmp/artix-run
-    cp -a "${BASE_DIR}" /tmp/artix-run/ 2>/dev/null || cp -r "${BASE_DIR}" /tmp/artix-run/
-    export ARTIX_RUNTIME_DIR=/tmp/artix-run
-    exec "/tmp/artix-run/${BASE_DIR##*/}/install" "$@"
-    exit 0
-fi
+_bootstrap_update() {
+    local origin="${ARTIX_ORIGIN_DIR:-${BASE_DIR:-}}"
+    local update_dir="/tmp/artixforge-update"
+
+    if [[ -z "${origin}" || ! -d "${origin}" || ! -d "${origin}/.git" ]]; then
+        printf '[!] Cannot auto-repair: no git clone at %s\n' "${origin:-<unknown>}" >&2
+        return 1
+    fi
+
+    local current_branch
+    current_branch="$(git -C "${origin}" rev-parse --abbrev-ref HEAD 2>/dev/null || echo main)"
+
+    printf '[*] Repairing installer from GitHub...\n' >&2
+    rm -rf "${update_dir}"
+    if ! git clone --depth 1 --branch "${current_branch}" \
+        https://github.com/realvolk/ArtixForge.git "${update_dir}" >/dev/null 2>&1; then
+        printf '[!] Repair failed – check network\n' >&2
+        return 1
+    fi
+    if [[ ! -f "${update_dir}/install" ]]; then
+        printf '[!] Repair failed – invalid payload\n' >&2
+        rm -rf "${update_dir}"
+        return 1
+    fi
+    find "${origin}" -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
+    cp -a "${update_dir}/." "${origin}/"
+    chmod +x "${origin}/install"
+    rm -rf "${update_dir}"
+
+    printf '[*] Repaired at %s. Restarting...\n' "${origin}" >&2
+    unset ARTIX_RUNTIME_DIR
+    exec "${origin}/install"
+}
 
 _die_early() {
     printf '\n\e[1;31m[!] %s\e[0m\n' "${1:-unknown error}" >&2
     exit 1
 }
 
+if [[ "${ARTIX_RUNTIME_DIR:-}" != "/tmp/artix-run" && -d /tmp ]]; then
+    mkdir -p /tmp/artix-run
+    rm -rf "/tmp/artix-run/${BASE_DIR##*/}"
+    cp -a "${BASE_DIR}" /tmp/artix-run/ 2>/dev/null || cp -r "${BASE_DIR}" /tmp/artix-run/
+    export ARTIX_RUNTIME_DIR=/tmp/artix-run
+    export ARTIX_ORIGIN_DIR="${BASE_DIR}"
+    exec "/tmp/artix-run/${BASE_DIR##*/}/install" "$@" \
+        || _die_early 'failed to relaunch from runtime directory'
+    exit 0
+fi
+
 installer_abort() {
-    clear
+    clear 2>/dev/null || true
     printf '\n[!] Installation interrupted.\n' >&2
     printf '[!] The installation was NOT completed.\n' >&2
     exit 130
@@ -29,11 +66,11 @@ _generate_bug_report() {
     local report_dir="/tmp/artixforge-bugreport-$(date +%Y%m%d-%H%M%S)"
     mkdir -p "${report_dir}"
 
-    [[ -f /tmp/artix-installer/install.log ]] && cp /tmp/artix-installer/install.log "${report_dir}/"
-    [[ -f /tmp/artix-installer/state.conf ]] && cp /tmp/artix-installer/state.conf "${report_dir}/"
-    [[ -f /tmp/artix-migration-debug.log ]] && cp /tmp/artix-migration-debug.log "${report_dir}/"
-    [[ -f /tmp/artix-installer/logs/artix-debug.log ]] && cp /tmp/artix-installer/logs/artix-debug.log "${report_dir}/"
-    [[ -f /tmp/artix-installer/logs/post-stage.log ]] && cp /tmp/artix-installer/logs/post-stage.log "${report_dir}/"
+    if [[ -f /tmp/artix-installer/install.log ]]; then cp /tmp/artix-installer/install.log "${report_dir}/"; fi
+    if [[ -f /tmp/artix-installer/state.conf ]]; then cp /tmp/artix-installer/state.conf "${report_dir}/"; fi
+    if [[ -f /tmp/artix-migration-debug.log ]]; then cp /tmp/artix-migration-debug.log "${report_dir}/"; fi
+    if [[ -f /tmp/artix-installer/logs/artix-debug.log ]]; then cp /tmp/artix-installer/logs/artix-debug.log "${report_dir}/"; fi
+    if [[ -f /tmp/artix-installer/logs/post-stage.log ]]; then cp /tmp/artix-installer/logs/post-stage.log "${report_dir}/"; fi
 
     if [[ -d /tmp/artix-installer/stages ]]; then
         cp -r /tmp/artix-installer/stages "${report_dir}/"
@@ -65,53 +102,28 @@ _generate_bug_report() {
 
 installer_error() {
     local rc="${1:-1}" line="${2:-unknown}"
-    clear
+    clear 2>/dev/null || true
     printf '\n[!] Installation failed at line: %s\n' "${line}" >&2
     printf '[!] Exit status: %s\n' "${rc}" >&2
     if [[ -f /tmp/artix-installer/install.log ]]; then
         printf '\n[!] Last 10 lines of install log:\n' >&2
-        tail -10 /tmp/artix-installer/install.log >&2
+        tail -10 /tmp/artix-installer/install.log >&2 || true
     fi
     if [[ -f /tmp/artix-migration-debug.log ]]; then
         printf '\n[!] Migration debug log available at: /tmp/artix-migration-debug.log\n' >&2
         printf '[!] Last 20 lines:\n' >&2
-        tail -20 /tmp/artix-migration-debug.log >&2
+        tail -20 /tmp/artix-migration-debug.log >&2 || true
     fi
 
-    local report
+    local report=""
     report=$(_generate_bug_report 2>/dev/null || true)
     if [[ -n "${report}" ]]; then
         printf '\n[!] Bug report generated: %s\n' "${report}" >&2
         printf '[!] Include this file when reporting issues.\n' >&2
     fi
-    
+
     printf '\n[!] The installation was NOT completed.\n' >&2
     exit "${rc}"
-}
-
-self_update_installer() {
-    local -a restart_args=("$@")
-    local repo_url='https://github.com/realvolk/ArtixForge.git' tmp_dir
-    tmp_dir="$(mktemp -d)"
-    printf '[*] Downloading latest installer...\n'
-    if ! git clone --depth 1 "${repo_url}" "${tmp_dir}" >/dev/null 2>&1; then
-        printf '[!] Failed to download latest installer.\n'
-        rm -rf "${tmp_dir}"
-        return 1
-    fi
-    if [[ ! -f "${tmp_dir}/install" ]]; then
-        printf '[!] Invalid installer payload received.\n'
-        rm -rf "${tmp_dir}"
-        return 1
-    fi
-    printf '[*] Replacing old installer files...\n'
-    find "${BASE_DIR}" -mindepth 1 -maxdepth 1 ! -name '.git' ! -name 'install' -exec rm -rf {} +
-    cp -a "${tmp_dir}/." "${BASE_DIR}/"
-    chmod +x "${BASE_DIR}/install"
-    rm -rf "${tmp_dir}"
-    printf '[*] Restarting updated installer...\n'
-    sleep 1
-    exec "${BASE_DIR}/install" "${restart_args[@]}"
 }
 
 check_installer_version() {
@@ -123,10 +135,10 @@ check_installer_version() {
     if [[ "${local_version}" == "${remote_version}" ]]; then return 0; fi
     if [[ "$(printf '%s\n%s\n' "${local_version}" "${remote_version}" | sort -V | tail -n1)" != "${remote_version}" ]]; then return 0; fi
     if tui_yesno "Installer Outdated" "Installed: ${local_version}\nLatest: ${remote_version}\n\nUpdate now?"; then
-        if self_update_installer "$@"; then exit 0; fi
-        if ! tui_yesno "Update Failed" "Continue anyway?"; then clear; printf '[*] Installation cancelled.\n'; exit 0; fi
+        if _self_update_and_reexec; then exit 0; fi
+        if ! tui_yesno "Update Failed" "Continue anyway?"; then clear 2>/dev/null || true; printf '[*] Installation cancelled.\n'; exit 0; fi
     else
-        if ! tui_yesno "Continue Anyway" "This installer may contain bugs already fixed upstream.\nContinue using the outdated version?"; then clear; printf '[*] Installation cancelled.\n'; exit 0; fi
+        if ! tui_yesno "Continue Anyway" "This installer may contain bugs already fixed upstream.\nContinue using the outdated version?"; then clear 2>/dev/null || true; printf '[*] Installation cancelled.\n'; exit 0; fi
     fi
 }
 
@@ -140,9 +152,11 @@ verify_installer_layout() {
     )
     local required_dirs=(
         "${BASHISMS_DIR}/tui"
+        "${BASHISMS_DIR}/tui/menus"
         "${BASHISMS_DIR}/installer/stages"
         "${BASHISMS_DIR}/installer/storage"
         "${BASHISMS_DIR}/installer/install"
+        "${BASHISMS_DIR}/installer/install/basestraps"
         "${BASHISMS_DIR}/installer/post"
         "${BASHISMS_DIR}/recovery"
         "${BASHISMS_DIR}/iso"
@@ -154,7 +168,6 @@ verify_installer_layout() {
     local file dir
     for file in "${required_files[@]}"; do [[ -f "${file}" ]] || return 1; done
     for dir in "${required_dirs[@]}"; do [[ -d "${dir}" ]] || return 1; done
-    [[ -d "${BASHISMS_DIR}/tui/menus" ]] || return 1
     return 0
 }
 
@@ -166,6 +179,7 @@ source_tree() {
             source "${file}" || { printf '[!] Failed to source: %s\n' "${file}" >&2; return 1; }
         done < <(find "${dir}" -maxdepth 1 -type f -name '*.sh' -print0 | sort -z)
     done
+    return 0
 }
 
 trap 'installer_abort' INT TERM
@@ -174,10 +188,7 @@ trap 'installer_error $? ${LINENO}' ERR
 if ! verify_installer_layout; then
     printf '[*] Installer layout is incomplete.\n'
     printf '[*] Attempting automatic repair...\n'
-    if ! self_update_installer; then
-        _die_early 'failed to repair installer layout'
-    fi
-    exit 0
+    _bootstrap_update || _die_early 'failed to repair installer layout'
 fi
 
 source "${BASHISMS_DIR}/common/common.sh"
@@ -335,7 +346,9 @@ run_install_pipeline() {
     stage_preflight || die 'preflight stage failed'
     stage_storage   || die 'storage stage failed'
     stage_base      || die 'base stage failed'
-    [[ "$(state_get POWER_USER no)" == "yes" ]] && stage_poweruser || true
+    if [[ "$(state_get POWER_USER no)" == "yes" ]]; then
+        stage_poweruser || die 'poweruser stage failed'
+    fi
     stage_payload   || die 'payload stage failed'
     stage_chroot    || die 'chroot stage failed'
     stage_init      || die 'init configuration stage failed'
@@ -370,14 +383,9 @@ run_migration() {
 
 start_auto_install() {
     rm -f /tmp/artix-installer/state.conf
-    local var
-    for var in DISK FS_TYPE BOOTLOADER KERNEL_CHOICE INIT WM_DE \
-               NETWORK_STACK AUDIO_STACK PRIV_ESCALATION HOSTNAME \
-               TIMEZONE LOCALE KEYMAP SWAP_ENABLED SWAP_SIZE ZRAM_PERCENT \
-               USE_LUKS USE_LVM GENERATE_UKI ENABLE_ARCH_REPOS POWER_USER \
-               EXTRAS DISPLAY_MANAGER X_STACK MICROCODE_OVERRIDE USER_SHELL \
-               USER_COUNT ROOT_PASS LUKS_PASS POST_INSTALL_SCRIPT; do
-        unset "${var}"
+    local key
+    for key in "${STATE_KEYS[@]}"; do
+        unset "${key}" 2>/dev/null || true
     done
     tui_collect_install_config
 
@@ -412,7 +420,7 @@ start_recovery_install() {
         if tui_yesno "Auto-mount" "Attempt to automatically unlock LUKS, activate LVM, and mount the installation?"; then
             recovery_mount_all
         else
-            clear; tui_msg_quick "Recovery Cancelled" "Recovery cancelled by user."; exit 0
+            clear 2>/dev/null || true; tui_msg_quick "Recovery Cancelled" "Recovery cancelled by user."; exit 0
         fi
     fi
 
@@ -428,7 +436,7 @@ This usually means a previous installation
 was interrupted or partially completed.
 
 Attempt recovery and continue installation?"; then
-        clear; tui_msg_quick "Recovery Cancelled" "Recovery cancelled by user."; exit 0
+        clear 2>/dev/null || true; tui_msg_quick "Recovery Cancelled" "Recovery cancelled by user."; exit 0
     fi
     log_info "Entering recovery mode..."
 
@@ -450,7 +458,7 @@ Attempt recovery and continue installation?"; then
         return
     fi
 
-    clear
+    clear 2>/dev/null || true
     tui_msg_quick "Recovery" "Recovery mode exited. System remains at /mnt."
 }
 
@@ -492,17 +500,11 @@ main() {
     _artix_welcome
     sleep 1
 
-    clear
+    clear 2>/dev/null || true
     main_menu
 
     if [[ "${DEBUG}" == 'true' ]]; then
-        export ARTIX_DEBUG='true'
-        mkdir -p /tmp/artix-installer/logs
-        exec 19> "/tmp/artix-installer/logs/artix-debug.log"
-        export BASH_XTRACEFD=19
-        export PS4='+ ${BASH_SOURCE##*/}:${LINENO}:${FUNCNAME[*]:-}: '
-        set -x
-        trap 'printf "!!! ERROR at %s:%s in %s (rc=%s)\n" "${BASH_SOURCE##*/}" "${LINENO}" "${FUNCNAME[*]:-main}" "$?" >&19' ERR
+        _enable_debug_mode
     fi
 
     check_installer_version

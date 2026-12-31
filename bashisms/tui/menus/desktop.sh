@@ -38,11 +38,9 @@ tui_select_xstack() {
     fi
     stack=$(tui_menu "Display Stack" "Select display stack:" \
         "X.Org" \
-        "X.Org (tearfree)" \
         "None") || return 1
     case "${stack}" in
         "X.Org")            state_set X_STACK "xorg" ;;
-        "X.Org (tearfree)") state_set X_STACK "xorg-tearfree" ;;
         *)                  state_set X_STACK "none" ;;
     esac
 }

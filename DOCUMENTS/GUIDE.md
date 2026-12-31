@@ -158,8 +158,7 @@ Artix Installer will detect it and warn you.
 
 ## 9. Display Stack
 
-Artix Installer supports **X.Org** as the display stack. Two variants are available:
-**X.Org** (standard) and **X.Org (tearfree)**, which enables the TearFree option by default for the modesetting driver and eliminates screen tearing on systems without a compositor.
+Artix Installer supports **X.Org** as the display stack.
 
 Wayland compositors are selected as desktop environments directly, and do not use this option.
 

@@ -80,7 +80,7 @@ stage_chroot() {
     fi
 
     if ! declare -F prepare_handoff &>/dev/null; then
-        source "${SCRIPT_DIR}/install/handoff.sh" || die "handoff.sh missing"
+        source "${BASHISMS_DIR}/installer/install/handoff.sh" || die "handoff.sh missing"
     fi
 
     if ! prepare_handoff; then
