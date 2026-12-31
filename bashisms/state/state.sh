@@ -438,7 +438,7 @@ state_get() {
     local default="${2:-}"
     if [[ -f "${STATE_FILE}" ]]; then
         local raw
-        raw=$(grep "^${key}=" "${STATE_FILE}" 2>/dev/null | tail -1 | sed "s|^${key}=||")
+        raw=$(grep "^${key}=" "${STATE_FILE}" 2>/dev/null | tail -1 | sed "s|^${key}=||" || true)
         if [[ -n "${raw}" ]]; then
             local value
             value="$(eval "printf '%s' ${raw}" 2>/dev/null)" || value="${raw}"
