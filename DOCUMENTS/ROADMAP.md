@@ -12,3 +12,10 @@ This roadmap is updated regularly based on:
 ## v9.?
 
 - Initramfs selection
+- Encrypted swap for LUKS + swap partition (maybe)
+- Bootloader timeout / default entry configuration
+- Kernel cmdline editor in the TUI (currently manual for some setups)
+- Preset load/import from the main menu (export exists at finalize)
+- Per-user DE migration in the migration flow
+- `artixforge --version` / `--help` (tiny CLI)
+- Multi-mirror fallback during preflight (retry next mirror on sync failure)
